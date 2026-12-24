@@ -92,6 +92,14 @@ window.Game = (function () {
     sphere(t.x, t.y, t.z, t.r, SPR.red);
   }
 
+  function box(b, front, side, top) { // solo las caras que ve el jugador desde el origen
+    const [x0, x1, y0, y1, z0, z1] = b;
+    if (y1 < 0) poly([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], top);
+    if (x0 > 0) poly([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], side);
+    if (x1 < 0) poly([[x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0]], side);
+    poly([[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0]], front);
+  }
+
   /* ---------- Intersección del disparo ---------- */
   function rayHit(t, fx, fy, fz) {
     const dx = t.x - g.px, dy = t.y, dz = t.z, p = dx * fx + dy * fy + dz * fz;
@@ -105,10 +113,19 @@ window.Game = (function () {
     }
     return null;
   }
+  // Distancia desde el ojo (0,0,0) a una caja [x0,x1,y0,y1,z0,z1]; Infinity si no la toca.
+  function rayBox(b, fx, fy, fz) {
+    let n = 0, f = Infinity; const v = [fx, fy, fz];
+    for (let i = 0; i < 3; i++) {
+      const d = v[i] || 1e-9, p = b[i * 2] / d, q = b[i * 2 + 1] / d;
+      n = Math.max(n, Math.min(p, q)); f = Math.min(f, Math.max(p, q));
+    }
+    return n <= f && n > 0 ? n : Infinity;
+  }
   function cast(yaw, pitch) {
     const c = Math.cos(pitch), fx = Math.sin(yaw) * c, fy = Math.sin(pitch), fz = Math.cos(yaw) * c;
     if (g.wall && fz > 0) { const x = g.px + fx / fz * WALL_Z; if ((x - g.wall.edge) * g.wall.dir < 0) return null; }
-    let best = null, bd = Infinity;
+    let best = null, bd = g.cover ? rayBox(g.cover, fx, fy, fz) : Infinity;
     for (const t of g.targets) {
       const zone = rayHit(t, fx, fy, fz), d = Math.hypot(t.x - g.px, t.y, t.z);
       if (zone && d < bd) { bd = d; best = { t, zone }; }
@@ -234,7 +251,8 @@ window.Game = (function () {
         if (Math.abs(g.px) > 7) { g.px = clamp(g.px, -7, 7); g.vx = 0; }
         const t = g.targets[0];
         if (!t) { if ((g.wait -= dt) <= 0) this.spawn(); return; }
-        if (t.hidden && (g.px + (t.x - g.px) * WALL_Z / t.z - g.wall.edge) * g.wall.dir > 0) { t.hidden = false; t.born = g.t; text('note', ''); }
+        const seen = t.x + g.wall.dir * 0.2 * t.w; // cuenta desde que asoma el hombro
+        if (t.hidden && (g.px + (seen - g.px) * WALL_Z / t.z - g.wall.edge) * g.wall.dir > 0) { t.hidden = false; t.born = g.since = g.t; text('note', ''); }
       },
       aim() { // error de disparo en movimiento
         if (Math.abs(g.vx) <= V_OK) return [0, 0];
@@ -269,7 +287,7 @@ window.Game = (function () {
         g.cool = Math.max(g.cool, g.idx ? -0.05 : 0) + 1 / 9.75; g.ammo--; g.shots++;
         const h = cast(g.yaw, g.pitch), t = g.targets[0], a = angTo(t.x, t.y, t.z), i = g.idx++;
         Sfx.shot();
-        if (i >= 3) { g.x.rn++; g.x.ry += (g.pitch - a[1]) * DEG; g.x.rx += Math.abs(wrap(g.yaw - a[0])) * DEG; }
+        if (i >= 3 && angDist(a[0], a[1]) < 8 * RAD) { g.x.rn++; g.x.ry += (g.pitch - a[1]) * DEG; g.x.rx += Math.abs(wrap(g.yaw - a[0])) * DEG; }
         if (h) { g.hits++; bump(); pts(h.zone === 'head' ? 25 : 15); if (h.zone === 'head') { g.x.head++; Sfx.tick(); } }
         else { g.streak = 0; pts(-3); }
         const d = Math.hypot(t.x, t.z), c = Math.cos(g.pitch);
@@ -283,7 +301,7 @@ window.Game = (function () {
     },
     flash: {
       floor: -1.6,
-      spawn() { const l = g.lastX || 0; let x; do { x = rnd(-6, 6); } while (Math.abs(x - l) < 2); g.lastX = x; add(mkBot(x, rnd(10, 14))); },
+      spawn() { const l = g.lastX || 0; let x; do { x = rnd(-6, 6); } while (Math.abs(x - l) < 2); g.lastX = x; add(mkBot(x, rnd(10, 14))); g.since = g.t; },
       init() { this.spawn(); g.nextF = rnd(1.4, 2.4); g.blind = 0; g.fl = null; g.back = null; },
       update(dt) {
         g.blind = Math.max(0, g.blind - dt);
@@ -317,8 +335,70 @@ window.Game = (function () {
         pts((h.zone === 'head' ? 80 : 45) * quick(ms, 450, 1800)); drop(h.t); g.wait = 0.3;
       },
       miss() { pts(-20); }
+    },
+    preaim: {
+      floor: -1.6,
+      spawn() {
+        const l = g.lastYaw || 0; let yaw;
+        do { yaw = rnd(-32, 32) * RAD; } while (Math.abs(yaw - l) < 9 * RAD);
+        g.lastYaw = yaw;
+        const side = sign(), z0 = rnd(7, 13), z1 = z0 + 0.5, zb = z1 + 0.7, up = Math.random() < 0.3 ? 0.8 : 0;
+        const e = Math.tan(yaw) * z0;
+        g.cover = side > 0 ? [e - 2.6, e, -1.6, up + 0.8, z0, z1] : [e, e + 2.6, -1.6, up + 0.8, z0, z1];
+        // Punto donde la línea de visión roza la esquina, a la profundidad del bot.
+        const los = zb * (e * side > 0 ? e / z0 : e / z1), t = add(mkBot(los - side * 0.65, zb, up));
+        Object.assign(t, { hp: 150, side, end: los + side * 0.5, wait: rnd(0.75, 1.7), hidden: true });
+        if (up) t.base = [Math.min(los, e) - 2.4, Math.max(los, e) + 2.4, -1.6, up - 1.6, zb - 0.4, zb + 0.6];
+        g.edge = [e, z0, up + 0.8];
+      },
+      init() { this.spawn(); },
+      update(dt) {
+        const t = g.targets[0];
+        if (!t) { if ((g.wait -= dt) <= 0) this.spawn(); return; }
+        if ((t.wait -= dt) > 0) return;
+        t.x = t.side > 0 ? Math.min(t.end, t.x + 5.4 * dt * g.D.speed) : Math.max(t.end, t.x - 5.4 * dt * g.D.speed);
+        const d = Math.hypot(t.x, t.y, t.z);
+        if (t.hidden && rayBox(g.cover, t.x / d, t.y / d, t.z / d) === Infinity) {
+          t.hidden = false; t.born = g.since = g.t;
+          // Es buena colocación cualquier punto entre la esquina y donde el bot se detiene.
+          const a = angTo(t.x, t.y, t.z), b = angTo(t.end, t.y, t.z)[0];
+          const dx = g.yaw - clamp(g.yaw, Math.min(a[0], b), Math.max(a[0], b));
+          t.err = Math.hypot(dx, g.pitch - a[1]) * DEG;
+          g.x.pN++; g.x.pE += Math.min(t.err, 20); g.x.pY += clamp((g.pitch - a[1]) * DEG, -10, 10);
+        } else if (!t.hidden && g.t - t.born > [1.4, 1.1, 0.9, 0.75][g.diff]) { drop(t); died(40); g.wait = 0.5; }
+      },
+      hit(h, ms) {
+        const t = h.t; if (h.zone === 'head') g.x.head++;
+        pts((h.zone === 'head' ? 100 : 40) * quick((g.t - t.born) * 1000, 250, 900) + 50 * clamp((4 - (t.hidden ? 4 : t.err)) / 3.5, 0, 1));
+        drop(t); g.wait = 0.35;
+      },
+      miss() { pts(-25); }
+    },
+    entry: {
+      floor: -1.6,
+      spawn() {
+        const step = rnd(9, 15) * RAD, c = rnd(-10, 10) * RAD;
+        for (let i = -1; i <= 1; i++) {
+          const yaw = c + i * step + rnd(-2, 2) * RAD, z = rnd(8, 15), up = Math.random() < 0.35 ? 0.8 : 0;
+          const x = Math.tan(yaw) * z, t = add(mkBot(x, z, up)); t.hp = 150;
+          if (up) t.base = [x - 0.7, x + 0.7, -1.6, up - 1.6, z - 0.5, z + 0.5];
+        }
+        g.since = g.t; g.x.wN++; g.left = g.limit = [4, 3, 2.4, 1.9][g.diff];
+      },
+      init() { this.spawn(); },
+      update(dt) {
+        if (!g.targets.length) { if ((g.wait -= dt) <= 0) this.spawn(); return; }
+        if ((g.left -= dt) <= 0) { g.targets.length = 0; g.x.die++; died(60); g.wait = 0.6; }
+      },
+      hit(h, ms) {
+        if (h.zone === 'head') g.x.head++;
+        pts((h.zone === 'head' ? 100 : 50) * quick(ms, 350, 1300)); drop(h.t);
+        if (!g.targets.length) g.wait = 0.4;
+      },
+      miss() { pts(-25); }
     }
   };
+  function died(n) { if (g.mode === 'preaim') g.x.die++; g.streak = 0; pts(-n); Sfx.dead(); flashNote('TE ELIMINARON'); }
 
   let noteT = 0;
   function flashNote(s) { text('big', s); noteT = 0.7; }
@@ -331,8 +411,9 @@ window.Game = (function () {
     const h = cast(g.yaw + e[0], g.pitch + e[1]);
     g.shots++; g.x['s' + half]++; Sfx.shot();
     if (h) {
-      const ms = (g.t - Math.max(g.lastKill, 0)) * 1000, a = angTo(h.t.x, h.t.y, h.t.z);
+      const ms = (g.t - Math.max(g.lastKill, g.since)) * 1000, a = angTo(h.t.x, h.t.y, h.t.z);
       g.hits++; g.x['h' + half]++; bump();
+      if (h.t.hp && h.zone === 'body' && (h.t.hp -= 40) > 0) { Sfx.tick(); return; } // daño del Vandal: 40 al cuerpo
       if (g.kills++) { // el primero no tiene baja anterior con la que medir
         g.gapSum += ms;
         const d = wrap(a[0] - g.from[0]);
@@ -378,17 +459,27 @@ window.Game = (function () {
     for (let z = Z0; z <= Z1; z += 4) { line(-X, f, z, X, f, z); line(-X, f, z, -X, c, z); line(X, f, z, X, c, z); }
     ctx.stroke();
   }
+  function bar(k, color) {
+    const w = H * 0.12, x = W / 2 - w / 2, y = H * 0.6, h = Math.max(3, H * 0.006);
+    ctx.fillStyle = '#0b0d10'; ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+    ctx.fillStyle = color; ctx.fillRect(x, y, Math.max(h, w * k), h);
+  }
   function render(dt) {
     ctx.fillStyle = '#14181d'; ctx.fillRect(0, 0, W, H);
     room();
     if (g.targets.length > 1) g.targets.sort((a, b) => b.z - a.z);
-    for (const t of g.targets) { if (t.bot) bot(t); else sphere(t.x, t.y, t.z, t.r, t.on ? SPR.cyan : SPR.red); }
+    for (const t of g.targets) { if (t.base) box(t.base, '#3a444f', '#303942', '#4b5661'); if (t.bot) bot(t); else sphere(t.x, t.y, t.z, t.r, t.on ? SPR.cyan : SPR.red); }
     if (g.wall) {
       const f = -1.6, c = 3, e = g.wall.edge, far = e - g.wall.dir * 40;
       poly([[e, f, WALL_Z], [e, f, WALL_Z + 0.5], [e, c, WALL_Z + 0.5], [e, c, WALL_Z]], '#4b5661');
       poly([[e, f, WALL_Z], [far, f, WALL_Z], [far, c, WALL_Z], [e, c, WALL_Z]], '#353e48');
       ctx.strokeStyle = '#2fe0d0'; ctx.lineWidth = H / 500; ctx.beginPath(); line(e, f, WALL_Z, e, c, WALL_Z); ctx.stroke();
     }
+    if (g.cover) {
+      if (g.targets.length) box(g.cover, '#353e48', '#4b5661', '#4b5661');
+      if (g.targets.length) { ctx.strokeStyle = '#2fe0d0'; ctx.lineWidth = H / 500; ctx.beginPath(); line(g.edge[0], -1.6, g.edge[1], g.edge[0], g.edge[2], g.edge[1]); ctx.stroke(); }
+    }
+    if (g.limit && g.targets.length) bar(g.left / g.limit, g.left / g.limit > 0.35 ? '#2fe0d0' : '#ff4655');
     if (g.decals) for (const d of g.decals) {
       const p = toCam(d[0], d[1], d[2]); if (p[2] < NEAR) continue;
       const s = Math.max(2, F * 0.035 / p[2]);
@@ -404,9 +495,7 @@ window.Game = (function () {
     }
     if (g.fl && g.fl.z) { sphere(g.fl.x, g.fl.y, g.fl.z, 0.16 + 0.1 * g.fl.t / g.fl.fuse, SPR.white); }
     if (M[g.mode].moves) {
-      const w = H * 0.12, v = Math.abs(g.vx), x = W / 2 - w / 2, y = H * 0.6, h = Math.max(3, H * 0.006);
-      ctx.fillStyle = '#0b0d10'; ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
-      ctx.fillStyle = v <= V_OK ? '#2fe0d0' : '#ff4655'; ctx.fillRect(x, y, Math.max(h, w * v / V_MAX), h);
+      const v = Math.abs(g.vx); bar(v / V_MAX, v <= V_OK ? '#2fe0d0' : '#ff4655');
     }
     const rgb = S.softFlash ? '70,80,92' : '255,255,255';
     if (g.pop > 0) { g.pop -= dt; ctx.fillStyle = `rgba(${rgb},${clamp(g.pop, 0, 0.18)})`; ctx.fillRect(0, 0, W, H); }
@@ -461,8 +550,8 @@ window.Game = (function () {
     stop(); S = settings; onEnd = done;
     g = { mode: opts.mode, dur: opts.dur, diff: opts.diff, D: DIFFS[opts.diff], mod: opts.mod || null, state: 'ready',
       t: 0, yaw: 0, pitch: 0, px: 0, vx: 0, targets: [], parts: [], raw: 0, shots: 0, hits: 0, streak: 0, best: 0, kills: 0,
-      lastKill: 0, gapSum: 0, from: [0, 0], blind: 0, x: {} };
-    for (const k of ['over', 'under', 'nL', 'nR', 'tL', 'tR', 's1', 'h1', 's2', 'h2', 'mv', 'lag', 'lead', 'reN', 'reT', 'rn', 'ry', 'rx', 'fN', 'fD', 'fT', 'fR', 'fRn', 'head']) g.x[k] = 0;
+      lastKill: 0, since: 0, gapSum: 0, from: [0, 0], blind: 0, x: {} };
+    for (const k of ['over', 'under', 'nL', 'nR', 'tL', 'tR', 's1', 'h1', 's2', 'h2', 'mv', 'lag', 'lead', 'reN', 'reT', 'rn', 'ry', 'rx', 'fN', 'fD', 'fT', 'fR', 'fRn', 'head', 'pN', 'pE', 'pY', 'die', 'wN']) g.x[k] = 0;
     keys.l = keys.r = false; noteT = 0;
     text('big', ''); text('note', ''); text('fps', '');
     M[g.mode].init(); updateHud(); resize(); setCam(); render(0);
@@ -495,10 +584,13 @@ window.Game = (function () {
     if (!live()) return;
     if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.l = v;
     else if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.r = v;
-    else if (e.code === 'KeyR' && v && !e.repeat && M[g.mode].reload && g.state === 'play') M[g.mode].reload();
+    else if (e.code === 'KeyR' && v && !e.repeat && !e.ctrlKey && !e.metaKey && M[g.mode].reload && g.state === 'play') M[g.mode].reload();
     else return;
-    if (!e.ctrlKey && !e.metaKey) e.preventDefault();
+    e.preventDefault();
   }
+  // Los botones laterales del mouse harían "Atrás" en plena partida.
+  for (const n of ['mousedown', 'mouseup', 'auxclick']) document.addEventListener(n, e => { if (e.button > 2 && g && document.pointerLockElement === canvas) e.preventDefault(); });
+  document.getElementById('game').addEventListener('contextmenu', e => e.preventDefault());
   document.addEventListener('keydown', e => key(e, true));
   document.addEventListener('keyup', e => key(e, false));
   window.addEventListener('resize', () => { if (g && canvas.clientWidth) { resize(); setCam(); if (!raf) render(0); } });

@@ -18,29 +18,47 @@
   const MODES = {
     gridshot: { name: 'Gridshot', skill: 'Velocidad', lo: 1000, hi: 14500,
       desc: 'Tres objetivos medianos a la vez. Velocidad y ritmo.',
+      game: 'Agiliza la mano para el resto; úsalo como calentamiento, no como medida de tu nivel.',
       how: 'Elimina los tres objetivos en cadena. Mira ya el siguiente mientras disparas al actual.' },
     micro: { name: 'Micro-Flicks', skill: 'Precisión', lo: 500, hi: 10500,
       desc: 'Un objetivo del tamaño de una cabeza cada vez, a media y larga distancia.',
+      game: 'Es la corrección final antes de cada tiro a la cabeza a media y larga distancia.',
       how: 'Correcciones cortas y limpias. Llega, confirma y dispara: un fallo cuesta más que 50 ms.' },
     track: { name: 'Strafe Tracking', skill: 'Tracking', lo: 1000, hi: 8200,
       desc: 'Mantén la mira sobre un objetivo que cambia de dirección sin avisar.',
+      game: 'Seguir a un rival que hace A-D mientras disparas de cerca, o a una Jett en el aire.',
       how: 'No hace falta disparar: puntúas por el tiempo con la mira encima. Reacciona al cambio, no lo adivines.' },
     strafe: { name: 'Strafe Shot', skill: 'Lectura', lo: 500, hi: 8500,
       desc: 'Bots que se mueven en A-D. Un tiro preciso a la cabeza.',
+      game: 'El duelo típico: el rival se mueve de lado a lado y tú decides cuándo disparar.',
       how: 'La cabeza da el doble de puntos que el cuerpo. Coloca la mira en su camino y dispara al cruce.' },
     spider: { name: 'Spider Shot', skill: 'Flicks', lo: 500, hi: 9500,
       desc: 'Uno grande en el centro y luego uno pequeño y lejano, siempre alternando.',
+      game: 'Cuando te aparecen por un lado que no estabas mirando.',
       how: 'Flick largo hacia fuera y vuelta al centro. Frena antes de llegar en lugar de pasarte y volver.' },
     counter: { name: 'Counter-Strafe', skill: 'Movimiento', lo: 300, hi: 5000,
       desc: 'Asómate con A y D, frena en seco y dispara. En movimiento las balas se desvían.',
+      game: 'Cada vez que te asomas a un ángulo: si no frenas, la primera bala no va donde apuntas.',
       how: 'Muévete en la dirección de la flecha, pulsa la tecla contraria para frenar y dispara con la barra en cian.' },
     recoil: { name: 'Control de Recoil', skill: 'Recoil', lo: 1000, hi: 7500,
       desc: 'Ráfagas de 25 balas con retroceso vertical y vaivén lateral.',
+      game: 'Ráfagas a corta distancia. De lejos, mejor dos o tres balas y parar.',
       how: 'Mantén el clic y tira del mouse hacia abajo. Tras la octava bala, corrige también a los lados. R recarga.' },
     flash: { name: 'Esquivar Flashes', skill: 'Flashes', lo: 300, hi: 4300,
       desc: 'Elimina bots y gírate a tiempo cuando te lancen una flash.',
-      how: 'Al oír y ver la esfera blanca, gira más de 90° para darle la espalda. Luego vuelve y elimina al bot.' }
+      game: 'Girarte ante una flash y volver antes de que entren te salva la ronda.',
+      how: 'Al oír y ver la esfera blanca, gira más de 90° para darle la espalda. Luego vuelve y elimina al bot.' },
+    preaim: { name: 'Colocación de Mira', skill: 'Colocación', lo: 300, hi: 4200,
+      desc: 'Un ángulo cada vez. Ten la mira a la altura de la cabeza antes de que salga.',
+      game: 'Limpiar ángulos con la mira ya puesta. Es lo que más duelos gana y no depende de tener buenos reflejos.',
+      how: 'El bot sale por el borde cian. Apunta junto a ese borde, a la altura de su cabeza, y espera. Si tardas, te elimina. Fíjate en la plataforma: a veces está más alto.' },
+    entry: { name: 'Entrada a Site', skill: 'Transferencia', lo: 500, hi: 7500,
+      desc: 'Tres bots a la vez, a distinta altura y distancia, y poco tiempo.',
+      game: 'Entrar a un site o aguantar un rush: eliminar a uno y pasar al siguiente sin perder el control.',
+      how: 'Elimina a los tres antes de que se vacíe la barra. Una bala a la cabeza basta; al cuerpo hacen falta cuatro.' }
   };
+  // Peso en el plan según lo que más influye en un duelo de Valorant (criterio propio).
+  const IMPACT = { gridshot: 0.8, micro: 1.15, track: 0.9, strafe: 1.05, spider: 0.9, counter: 1.2, recoil: 0.95, flash: 1, preaim: 1.3, entry: 1.1 };
   const MODE_IDS = Object.keys(MODES);
 
   const DIFFS = [
@@ -120,7 +138,7 @@
   /* ---------- Historial ---------- */
   // Contadores por partida; se guardan sumas para poder agregarlas entre partidas.
   const X_KEYS = ['over', 'under', 'nL', 'nR', 'tL', 'tR', 's1', 'h1', 's2', 'h2', 'mv',
-    'lag', 'lead', 'reN', 'reT', 'rn', 'ry', 'rx', 'fN', 'fD', 'fT', 'fR', 'fRn', 'head'];
+    'lag', 'lead', 'reN', 'reT', 'rn', 'ry', 'rx', 'fN', 'fD', 'fT', 'fR', 'fRn', 'head', 'pN', 'pE', 'pY', 'die', 'wN'];
   function cleanRun(r) {
     if (!r || typeof r !== 'object' || !Object.hasOwn(MODES, r.mode)) return null;
     if (typeof r.id !== 'string' || !/^[\w-]{1,40}$/.test(r.id)) return null;
@@ -283,6 +301,17 @@
       else if (x > 1) add('recoil-x', 38 + x * 8, 'El vaivén lateral te saca del bot',
         `Te desvías ${x.toFixed(1)}° de media a los lados. Tras la octava bala, corrige en horizontal o corta la ráfaga.`, 'recoil');
     }
+    const pa = A.preaim;
+    if (pa.pN >= 12) {
+      const e = pa.pE / pa.pN, y = pa.pY / pa.pN;
+      if (Math.abs(y) > 0.8) add('height', 52 + Math.min(3, Math.abs(y)) * 8, y < 0 ? 'Llevas la mira demasiado baja' : 'Llevas la mira demasiado alta',
+        `Cuando sale el bot, tu mira está de media ${Math.abs(y).toFixed(1)}° por ${y < 0 ? 'debajo' : 'encima'} de su cabeza. Corrige la altura antes de mirar el ángulo, no después.`, 'preaim');
+      else if (e > 2.2) add('place', 46 + Math.min(5, e) * 4, 'Tu mira espera lejos del ángulo',
+        `Está a ${e.toFixed(1)}° de la cabeza cuando el bot aparece. Acércala al borde y deja solo el hueco que necesitas para reaccionar.`, 'preaim');
+    }
+    const en = A.entry;
+    if (en.wN >= 8 && en.die / en.wN > 0.35) add('entry', 44 + en.die / en.wN * 25, 'No te da tiempo a limpiar la entrada',
+      `Te eliminan en el ${Math.round(en.die / en.wN * 100)}% de las oleadas. Ve del más cercano al más lejano y pasa al siguiente en cuanto dispares.`, 'entry');
     const f = A.flash;
     if (f.fN >= 8 && f.fD / f.fN < 0.7) add('flash', 46 + (0.7 - f.fD / f.fN) * 50, 'Las flashes te están cegando',
       `Esquivas el ${Math.round(f.fD / f.fN * 100)}%. Gírate en cuanto oigas el silbido, sin buscar la esfera con la mirada.`, 'flash');
@@ -316,7 +345,7 @@
         w = 100 - s.rating + Math.min(15, days * 2) + (i ? i.sev / 3 : 0);
         reason = i ? i.title : days > 5 ? `Hace ${Math.floor(days)} días que no lo entrenas` : `${MODES[m].skill}: nivel ${Math.round(s.rating)}`;
       }
-      return { m, w, reason, mod: i ? i.mod : null, diff: i ? i.diff : autoDiff(s.rating) };
+      return { m, w: w * IMPACT[m], reason, mod: i ? i.mod : null, diff: i ? i.diff : autoDiff(s.rating) };
     }).sort((a, b) => b.w - a.w);
     const goal = (m, diff) => {
       const a = byM[m].filter(r => r.diff === diff).slice(-5);

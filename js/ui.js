@@ -50,13 +50,16 @@
     recoil: [[80, 64], [79, 57], [81, 49], [80, 41], [82, 33], [80, 26], [87, 22], [95, 24], [102, 21], [94, 18], [84, 20], [74, 17], [66, 21]].map(p => o(p[0], p[1], 2.4, 'y')).join(''),
     flash: man(44, 24, .9) + o(104, 34, 9, 'f') + '<path class="f2" d="M104 14v6M104 48v6M84 34h6M118 34h6M90 20l4 4M114 44l4 4M118 20l-4 4M94 44l-4 4"/>'
   };
+  THUMB.preaim = man(98, 24, 1) + '<path class="w" d="M24 10h62v62H24Z"/><path class="c" d="M86 10v62M98 12v5M98 31v5M86 24h5M105 24h5"/>';
+  THUMB.entry = man(36, 26, .85) + man(80, 12, .7) + man(124, 26, .95) + '<path class="w" d="M66 45h28v27H66Z"/><path class="d" d="M46 24 70 14M90 14l24 10"/>';
   const thumb = m => `<svg class="thumb" viewBox="0 0 160 80" aria-hidden="true">${THUMB[m]}</svg>`;
 
   /* ---------- Entrenar ---------- */
+  const N = MODE_IDS.length;
   function levelPanel(P) {
     if (!P.tested) return `<section class="panel level"><h2>Tu nivel</h2>
-      <p class="tier">Sin medir</p><p class="muted">Ocho pruebas de 30 segundos, una por habilidad. Con eso el plan sabe por dónde empezar.</p>
-      <button class="btn" data-act="eval">Hacer la evaluación (4 min)</button></section>`;
+      <p class="tier">Sin medir</p><p class="muted">Una prueba de 30 segundos por habilidad, ${N} en total. Con eso el plan sabe por dónde empezar.</p>
+      <button class="btn" data-act="eval">Hacer la evaluación (${N / 2} min)</button></section>`;
     const t = C.tier(P.overall), streak = C.dayStreak(runs, Date.now());
     return `<section class="panel level"><h2>Tu nivel</h2>
       <p class="tier">${t.name}<b>${Math.round(P.overall)}<small>/100</small></b></p>
@@ -64,7 +67,8 @@
       <p class="muted">${t.next ? `${t.next} a partir de ${t.at}.` : 'Nivel máximo.'} Es una escala propia, no tu rango de Valorant.</p>
       <dl class="kv"><div><dt>Avance desde el inicio</dt><dd class="${P.progress === null ? '' : trendCls(P.progress)}">${P.progress === null ? '—' : signed(P.progress)}</dd></div>
       <div><dt>Días seguidos</dt><dd>${streak}</dd></div></dl>
-      ${P.tested < 8 ? `<button class="btn ghost" data-act="eval">Completar evaluación (${P.tested} de 8)</button>` : ''}</section>`;
+      ${P.tested < N ? `<button class="btn ghost" data-act="eval">Completar evaluación (${P.tested} de ${N})</button>` : ''}
+      <div class="warm"><h3>¿Vas a jugar ranked?</h3><p class="muted">Cinco minutos para llegar con la mano caliente, sin cansarte.</p><button class="btn ghost" data-act="warm">Calentar 5 min</button></div></section>`;
   }
   function viewTrain() {
     const P = C.profile(runs), pl = todayPlan(), done = pl.items.filter(i => i.done).length, ins = C.insights(runs).slice(0, 3);
@@ -86,7 +90,7 @@
     </div>
     <section><h2>Qué mejorar</h2>
       ${ins.length ? `<div class="ins">${ins.map((i, n) => `<article><h3>${i.title}</h3><p>${i.text}</p><button class="btn ghost" data-ins="${n}">Entrenar ${MODES[i.mode].name}</button></article>`).join('')}</div>`
-        : `<p class="muted">${runs.length < 8 ? 'Tras unas cuantas partidas aquí verás tus fallos concretos: si te pasas o te quedas corto, qué lado te cuesta más, si disparas en movimiento.' : 'No aparece ningún fallo repetido en tus últimas partidas. Prueba a subir la dificultad.'}</p>`}
+        : `<p class="muted">${runs.length < N ? 'Tras unas cuantas partidas aquí verás tus fallos concretos: si te pasas o te quedas corto, qué lado te cuesta más, si disparas en movimiento.' : 'No aparece ningún fallo repetido en tus últimas partidas. Prueba a subir la dificultad.'}</p>`}
     </section>
     <section><div class="row"><h2>Ejercicios</h2>
       <div class="ctl"><div class="seg" role="group" aria-label="Duración">${[30, 60].map(d => `<button data-dur="${d}" aria-pressed="${d === settings.dur}">${d} s</button>`).join('')}</div>
@@ -104,6 +108,7 @@
       else if (d.ins) { const i = ins[+d.ins]; play({ mode: i.mode, dur: settings.dur, diff: i.diff, mod: i.mod }); }
       else if (d.mode) play({ mode: d.mode, dur: settings.dur, diff: settings.diff });
       else if (d.act === 'eval') playEval();
+      else if (d.act === 'warm') playWarm();
       else if (d.act === 'replan') { plan = null; viewTrain(); }
     };
   }
@@ -267,17 +272,22 @@
     try { await el.requestPointerLock({ unadjustedMovement: true }); }
     catch (e) { if (e.name !== 'NotSupportedError') throw e; await el.requestPointerLock(); }
   }
-  let cur = null, queue = null, phase = 'menu';
+  let cur = null, queue = null, phase = 'menu', guard = 0;
 
   function play(opts, q) {
     cur = opts; queue = q || null; phase = 'ready'; redraw = null;
     $('#app').hidden = true; gameEl.hidden = false; gameEl.dataset.mode = opts.mode;
     Game.prepare(opts, settings, results);
     drawCrosshair($('#cross'), settings.ch);
-    const m = MODES[opts.mode], pos = queue ? `${queue.kind === 'plan' ? 'Plan' : 'Evaluación'}, ${queue.i + 1} de ${queue.items.length}` : '';
-    show(`<div class="card start">${pos ? `<p class="muted">${pos}</p>` : ''}<h1>${m.name}</h1><p>${m.how}</p>
+    const m = MODES[opts.mode], pos = queue ? `${{ plan: 'Plan', eval: 'Evaluación', warm: 'Calentamiento' }[queue.kind]}, ${queue.i + 1} de ${queue.items.length}` : '';
+    show(`<div class="card start">${pos ? `<p class="muted">${pos}</p>` : ''}<h1>${m.name}</h1><p>${m.how}</p><p class="muted"><b>En Valorant:</b> ${m.game}</p>
       <p class="muted">${opts.dur} segundos, dificultad ${DIFFS[opts.diff].name.toLowerCase()}${opts.goal ? `. Meta: ${fmtN(opts.goal)} puntos` : ''}</p>
-      <p class="cta">Haz clic para empezar</p><p class="muted" id="msg">Esc pausa la partida.</p><button class="link" data-g="exit">Volver al menú</button></div>`);
+      <p class="cta">Haz clic para empezar</p><p class="muted" id="msg">Esc pausa la partida.</p><div class="ctl"><button class="btn ghost" data-g="full">Pantalla completa</button><button class="link" data-g="exit">Volver al menú</button></div></div>`);
+  }
+  function playWarm() {
+    const P = C.profile(runs), items = ['gridshot', 'micro', 'preaim', 'counter', 'strafe']
+      .map(m => ({ mode: m, dur: 60, diff: Math.min(2, C.autoDiff(P.skills[m].rating)) }));
+    playEval({ kind: 'warm', i: 0, items });
   }
   function playPlan(i) {
     const items = todayPlan().items, it = items[i];
@@ -294,6 +304,7 @@
   function exit() {
     Game.stop(); phase = 'menu'; cur = null;
     if (document.pointerLockElement) document.exitPointerLock();
+    if (document.fullscreenElement) document.exitFullscreen();
     gameEl.hidden = true; $('#app').hidden = false; route();
   }
   async function start() {
@@ -315,18 +326,20 @@
   addEventListener('blur', () => { if (phase === 'play') { if (document.pointerLockElement) document.exitPointerLock(); pause(); } });
   function next() {
     if (!queue) return;
-    if (queue.kind === 'eval') { queue.i++; return queue.items[queue.i] ? playEval(queue) : exit(); }
+    if (queue.kind !== 'plan') { queue.i++; return queue.items[queue.i] ? playEval(queue) : exit(); }
     const n = queue.items.findIndex(i => !i.done); n >= 0 ? playPlan(n) : exit();
   }
   overlay.onclick = e => {
+    if (phase === 'results' && performance.now() < guard) return; // el último disparo no debe pulsar un botón
     const b = e.target.closest('[data-g]');
     if (b) {
+      if (b.dataset.g === 'full') { document.fullscreenElement ? document.exitFullscreen() : gameEl.requestFullscreen && gameEl.requestFullscreen().catch(() => {}); return; }
       if (b.dataset.g === 'exit') exit(); else if (b.dataset.g === 'again') play(cur, queue); else if (b.dataset.g === 'next') next();
     } else if (phase === 'ready' || phase === 'paused') start();
   };
   addEventListener('keydown', e => {
     if (phase === 'ready' && e.code === 'Escape') exit();
-    else if (phase === 'results') {
+    else if (phase === 'results' && performance.now() > guard) {
       if (e.code === 'Escape') exit();
       else if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey) play(cur, queue);
     }
@@ -339,13 +352,16 @@
     if (r.mode === 'track') t.push(['Recuperar la mira', v('reN') ? ms(v('reT') / v('reN')) : '—'], ['Mejor seguimiento', fmt1(r.streak) + ' s']);
     else if (r.mode === 'recoil') t.push(['Desvío vertical', v('rn') ? signed(v('ry') / v('rn')) + '°' : '—'], ['Desvío lateral', v('rn') ? fmt1(v('rx') / v('rn')) + '°' : '—'], ['Mejor racha', r.streak]);
     else t.push(['Reacción entre bajas', r.gapMs === null ? '—' : ms(r.gapMs)], ['Mejor racha', r.streak], ['Aciertos', `${r.hits} de ${r.shots}`]);
-    if (r.mode === 'strafe' || r.mode === 'counter') t.push(['A la cabeza', r.hits ? Math.round(v('head') / r.hits * 100) + '%' : '—']);
+    if (['strafe', 'counter', 'preaim', 'entry'].includes(r.mode)) t.push(['A la cabeza', r.hits ? Math.round(v('head') / r.hits * 100) + '%' : '—']);
     if (r.mode === 'counter') t.push(['Disparos en movimiento', r.shots ? Math.round(v('mv') / r.shots * 100) + '%' : '—']);
+    if (r.mode === 'preaim') t.push(['Error de colocación', v('pN') ? fmt1(v('pE') / v('pN')) + '°' : '—'], ['Error de altura', v('pN') ? signed(v('pY') / v('pN')) + '°' : '—'], ['Te eliminaron', `${v('die')} de ${v('pN')}`]);
+    if (r.mode === 'entry') t.push(['Entradas perdidas', `${v('die')} de ${v('wN')}`]);
     if (r.mode === 'flash') t.push(['Flashes esquivadas', `${v('fD')} de ${v('fN')}`], ['Tiempo en girarte', v('fD') ? ms(v('fT') / v('fD')) : '—'], ['Vuelta y baja', v('fRn') ? ms(v('fR') / v('fRn')) : '—']);
     return t;
   }
   function results(r) {
-    phase = 'results';
+    phase = 'results'; guard = performance.now() + 700;
+    if (!runs.length && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     const prev = runs.filter(k => k.mode === r.mode), before = C.profile(runs).skills[r.mode];
     const best = !prev.length || C.perMin(r) > before.best;
     runs = C.mergeRuns(runs, [r]).runs;
@@ -353,7 +369,7 @@
     else if (plan && !plan.items.some(i => i.done)) plan = null; // sin empezar: se rehace con el dato nuevo
     save();
     const now = C.profile(runs).skills[r.mode], tip = C.insights(runs).find(i => i.mode === r.mode);
-    const hasNext = queue && (queue.kind === 'eval' ? queue.i + 1 < queue.items.length : queue.items.some(i => !i.done));
+    const hasNext = queue && (queue.kind !== 'plan' ? queue.i + 1 < queue.items.length : queue.items.some(i => !i.done));
     const up = before.n ? now.rating - before.rating : null, meta = cur.goal ? r.score >= cur.goal : null;
     show(`<div class="card res"><p class="muted">${MODES[r.mode].name}, ${r.dur} s, ${DIFFS[r.diff].name.toLowerCase()}</p>
       <div class="scoreline"><h1>${fmtN(r.score)}</h1><div>${best && prev.length ? '<p class="tag">Récord personal</p>' : ''}

@@ -53,6 +53,7 @@ window.Sfx = (function () {
     }),
     head: on(() => { tone('sine', 1760, 1760, 0.2, 0.34); tone('sine', 2640, 2640, 0.14, 0.16); }),
     miss: on(() => { tone('sine', 120, 48, 0.12, 0.5); burst('lowpass', 320, 0.5, 0.07, 0.28); }),
+    dead: on(() => { burst('bandpass', 1100, 0.6, 0.1, 0.4, 0.3); tone('sawtooth', 260, 70, 0.3, 0.14); }),
     tick: on(() => tone('sine', 1250, 1250, 0.03, 0.07)),
     count: on(last => tone('square', last ? 880 : 440, last ? 880 : 440, last ? 0.2 : 0.09, 0.08)),
     flashIn: on((dur, pan) => { tone('sawtooth', 700, 2600, dur, 0.09, 0, pan); burst('highpass', 3500, 0.5, 0.15, 0.3, pan); }),

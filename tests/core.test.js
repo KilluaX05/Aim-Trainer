@@ -41,12 +41,14 @@ test('detecta fallos concretos', () => {
   assert.equal(s.mod.side, 'left');
   assert.ok(ids(many(3, { mode: 'counter', shots: 20, x: { mv: 9 } })).includes('moving'));
   assert.ok(ids(many(3, { mode: 'flash', x: { fN: 10, fD: 3 } })).includes('flash'));
+  assert.ok(ids(many(3, { mode: 'preaim', x: { pN: 20, pE: 40, pY: -30 } })).includes('height'));
+  assert.ok(ids(many(3, { mode: 'entry', x: { wN: 10, die: 6 } })).includes('entry'));
   assert.deepEqual(C.insights([]), []);
 });
 test('el plan prioriza lo no medido y luego lo más flojo', () => {
   const p0 = C.buildPlan([], 10, NOW);
   assert.equal(p0.items.length, 10); assert.equal(p0.items[0].mode, 'gridshot');
-  assert.equal(new Set(p0.items.map(i => i.mode)).size, 8);
+  assert.equal(new Set(p0.items.map(i => i.mode)).size, C.MODE_IDS.length);
   const runs = C.MODE_IDS.flatMap(m => many(5, { mode: m, score: m === 'recoil' ? 1200 : C.MODES[m].hi * 0.8 }));
   const p = C.buildPlan(runs, 10, NOW), n = p.items.filter(i => i.mode === 'recoil').length;
   assert.ok(n >= 3); assert.ok(p.items[0].goal > 0);
