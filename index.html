@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Entrenador de puntería para Valorant con seguimiento de nivel y planes personalizados.">
+<title>Aim Trainer para Valorant</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2314181d'/%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' stroke='%23ff4655' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <a class="brand" href="#entrenar"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3v8M16 21v8M3 16h8M21 16h8"/></svg>Aim Trainer</a>
+    <nav aria-label="Secciones">
+      <a href="#entrenar">Entrenar</a><a href="#progreso">Progreso</a><a href="#ajustes">Ajustes</a>
+    </nav>
+  </header>
+  <main id="main"></main>
+</div>
+
+<div id="game" hidden>
+  <canvas id="view"></canvas>
+  <canvas id="cross"></canvas>
+  <div class="hud">
+    <div><span>Puntos</span><b id="hud-score">0</b></div>
+    <div class="t"><span>Tiempo</span><b id="hud-time">60</b></div>
+    <div><span>Precisión</span><b id="hud-acc">—</b></div>
+    <div><span>Racha</span><b id="hud-streak">0</b></div>
+  </div>
+  <div id="hud-big"></div><div id="hud-note"></div><div id="hud-fps"></div>
+  <div id="overlay"></div>
+</div>
+
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<input type="file" id="file" accept="application/json,.json" hidden>
+
+<script src="js/core.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/crosshair.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/game.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
